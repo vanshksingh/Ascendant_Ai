@@ -1,0 +1,6 @@
+openai
+SpeechRecognition
+pyttsx3
+requests
+beautifulsoup4
+wikipedia
