@@ -1,63 +1,54 @@
+import glob
 import json
 import os
-from datetime import datetime
-import streamlit as st
-from langchain_community.llms import Ollama
-from langchain_core.prompts import ChatPromptTemplate , MessagesPlaceholder
-from langchain_community.chat_message_histories import StreamlitChatMessageHistory
-from langchain_core.tools import tool
-from langchain.tools.render import render_text_description
-from langchain_core.output_parsers import JsonOutputParser
-from operator import itemgetter
-from langchain_experimental.utilities import PythonREPL
-from langchain_core.messages import HumanMessage, AIMessage
-from langchain_google_genai import GoogleGenerativeAI
-
-import speech_recognition as sr
+import pathlib
+import platform
+import re
 import subprocess
 import time
-import gtts
-import os
-import platform
-import pathlib
-import google.generativeai as genai
-from transformers import BlipProcessor, BlipForConditionalGeneration, DetrImageProcessor, DetrForObjectDetection
-from PIL import Image
-import torch
-import cv2
-import time
-from langchain_community.tools import DuckDuckGoSearchRun
-from langchain.agents import load_tools
-import os
-from langchain_community.utilities import OpenWeatherMapAPIWrapper
-import getpass
-import os
-from langchain_google_genai import GoogleGenerativeAI
+from datetime import datetime
+from operator import itemgetter
+
 import bs4
+import cv2
+import google.generativeai as genai
+import gtts
+import speech_recognition as sr
+import streamlit as st
+import torch
+from PIL import Image
+from generator import image_generator
 from langchain import hub
+from langchain.agents import load_tools
+from langchain.tools.render import render_text_description
 from langchain_chroma import Chroma
-from langchain_community.document_loaders import WebBaseLoader
-from langchain_core.output_parsers import StrOutputParser
+from langchain_community.chat_message_histories import StreamlitChatMessageHistory
+from langchain_community.document_loaders import PyPDFLoader, WebBaseLoader
+from langchain_community.embeddings import OllamaEmbeddings
+from langchain_community.llms import Ollama
+from langchain_community.tools import DuckDuckGoSearchRun
+from langchain_community.utilities import OpenWeatherMapAPIWrapper
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables import RunnablePassthrough
+from langchain_core.tools import tool
+from langchain_experimental.utilities import PythonREPL
+from langchain_google_genai import GoogleGenerativeAI
 from langchain_openai import OpenAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_community.embeddings import OllamaEmbeddings
-from langchain_community.document_loaders import PyPDFLoader
-import re
-import os
-from generator import image_generator
-import os
-import glob
-
-
-
-
+from transformers import (
+    BlipForConditionalGeneration,
+    BlipProcessor,
+    DetrForObjectDetection,
+    DetrImageProcessor,
+)
 
 
 # Define the file path for saving chat history
 CHAT_HISTORY_FILE = "chat_history.json"
 
-api_key= "add_api_key"
+api_key = os.environ.get("GOOGLE_API_KEY", "add_api_key")
 directory = '/Users/vanshkumarsingh/Desktop/BEEHIVE/pythonProject/generated-pictures'
 
 def ping_google_dns():

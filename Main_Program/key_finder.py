@@ -65,7 +65,11 @@ def get_key():
                 '__cacheBust': cache_bust
             }
 
-            response = requests.get(verification_url, params=verification_params)
+            response = requests.get(
+                verification_url,
+                params=verification_params,
+                timeout=15,
+            )
             if 'not_verified' not in response.text:
                 key = line
 
