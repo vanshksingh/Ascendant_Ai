@@ -40,13 +40,14 @@ def image_generator(
         list_of_styles = list(styles.keys())
         style_choice = random.choice(list_of_styles)
     else:
-        try:
-            style_choice = style
-        except KeyError:
-            raise Exception(f'Style choice {style} was not recognized. Check styles.py.')
+        style_choice = style
 
-    prompt_style = styles[style_choice][0]
-    negative_prompt_style = styles[style_choice][1]
+    try:
+        prompt_style, negative_prompt_style = styles[style_choice]
+    except KeyError as exc:
+        raise ValueError(
+            f'Style choice {style_choice!r} was not recognized. Check styles.py.'
+        ) from exc
 
     prompt_query = quote('\'' + prompt_base + ', ' + prompt_style)
     negative_prompt_query = quote('\'' + negative_prompt + ', ' + negative_prompt_style)
@@ -71,7 +72,7 @@ def image_generator(
         }
         create_params_str = urlencode(create_params, safe=':%')
 
-        create_response = requests.get(create_url, params=create_params_str)
+        create_response = requests.get(create_url, params=create_params_str, timeout=30)
 
         if 'invalid_key' in create_response.text:
             raise Exception('Image could not be generated (invalid key).')
@@ -84,12 +85,12 @@ def image_generator(
             except KeyError:
                 info_logger.info('Waiting for previous request to finish...')
                 sleep(8)
-                create_response = requests.get(create_url, params=create_params_str)
+                create_response = requests.get(create_url, params=create_params_str, timeout=30)
 
         download_params = {
             'imageId': image_id
         }
-        download_response = requests.get(download_url, params=download_params)
+        download_response = requests.get(download_url, params=download_params, timeout=30)
 
         generated_dir = 'generated-pictures'
         makedirs(generated_dir, exist_ok=True)

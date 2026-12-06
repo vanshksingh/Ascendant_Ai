@@ -6,4 +6,6 @@ class MyWordlist:
         self.wordlist = ["Dragon", "Castle", "Moon", "Forest", "Apple", "Fish", "Green", "Banana", "Queen Elizabeth I", "Inspiration"]
 
     def get_prompt(self, number=10):  # returns 'first, second, third...' type string
-        return ', '.join(sample(self.wordlist, number))
+        count = max(0, min(number, len(self.wordlist)))
+        return ', '.join(sample(self.wordlist, count))
+
