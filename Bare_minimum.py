@@ -1,62 +1,53 @@
-
 import streamlit as st
-from langchain_community.llms import Ollama
-from langchain_core.prompts import ChatPromptTemplate , MessagesPlaceholder
 from langchain_community.chat_message_histories import StreamlitChatMessageHistory
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.tools import tool
-from langchain.tools.render import render_text_description
-from langchain_core.output_parsers import JsonOutputParser
-from operator import itemgetter
+from langchain_ollama import ChatOllama
 
-from langchain_core.messages import HumanMessage, AIMessage
+st.toast("Using Qwen 2.5")
+model = ChatOllama(model="qwen2.5:1.5b-instruct")
 
-
-
-
-st.toast("Using Mistral")
-model = Ollama(model='qwen2.5:1.5b-instruct')
-
-chat_history = [] # Store the chat history
-
+chat_history = []  # Store the chat history
 
 
 @tool
 def converse(input: str) -> str:
     """Provide a natural language response using the user input."""
     bar.progress(40)
-    return model.invoke(input)
-
-#tools = [repl, converse ,recognize_speech_from_microphone , ]
-tools = [
-    converse
-]
+    result = model.invoke(input)
+    return result.content if hasattr(result, "content") else str(result)
 
 
-# Configure the system prompts
-rendered_tools = render_text_description(tools)
+tools = [converse]
+tool_map = {t.name: t for t in tools}
 
-system_prompt = f"""You answer questions with simple answers and no funny stuff , You are an assistant that has access to the following set of tools. Here are the names and descriptions for each tool:
-
-{rendered_tools}
-
-Given the user input, return the name and input of the tool to use. Return your response as a JSON blob with 'name' and 'arguments' keys. The value associated with the 'arguments' key should be a dictionary of parameters."""
+system_prompt = (
+    "You answer questions with simple answers and no funny stuff. "
+    "Use the available tools when appropriate."
+)
 
 prompt = ChatPromptTemplate.from_messages(
     [
         ("system", system_prompt),
-     MessagesPlaceholder(variable_name="chat_history"),
-    ("human", "{input}"),
+        MessagesPlaceholder(variable_name="chat_history"),
+        ("human", "{input}"),
     ]
 )
 
-# Define a function which returns the chosen tools as a runnable, based on user input.
-def tool_chain(model_output):
-    tool_map = {tool.name: tool for tool in tools}
-    chosen_tool = tool_map[model_output["name"]]
-    return itemgetter("arguments") | chosen_tool
 
-# The main chain: an LLM with tools.
-chain = prompt | model | JsonOutputParser() | tool_chain
+def run_tool_or_reply(ai_msg) -> str:
+    """Execute the first requested tool call, or return the model's direct text."""
+    if getattr(ai_msg, "tool_calls", None):
+        call = ai_msg.tool_calls[0]
+        chosen_tool = tool_map.get(call["name"])
+        if chosen_tool is not None:
+            return str(chosen_tool.invoke(call["args"]))
+    return ai_msg.content if hasattr(ai_msg, "content") else str(ai_msg)
+
+
+# The main chain: a chat model with natively bound tools.
+chain = prompt | model.bind_tools(tools) | run_tool_or_reply
 
 
 

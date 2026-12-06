@@ -7,7 +7,6 @@ import re
 import subprocess
 import time
 from datetime import datetime
-from operator import itemgetter
 
 import bs4
 import cv2
@@ -18,24 +17,19 @@ import streamlit as st
 import torch
 from PIL import Image
 from generator import image_generator
-from langchain import hub
-from langchain.agents import load_tools
-from langchain.tools.render import render_text_description
 from langchain_chroma import Chroma
 from langchain_community.chat_message_histories import StreamlitChatMessageHistory
 from langchain_community.document_loaders import PyPDFLoader, WebBaseLoader
-from langchain_community.embeddings import OllamaEmbeddings
-from langchain_community.llms import Ollama
 from langchain_community.tools import DuckDuckGoSearchRun
 from langchain_community.utilities import OpenWeatherMapAPIWrapper
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
+from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.tools import tool
 from langchain_experimental.utilities import PythonREPL
-from langchain_google_genai import GoogleGenerativeAI
-from langchain_openai import OpenAIEmbeddings
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_ollama import ChatOllama, OllamaEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from transformers import (
     BlipForConditionalGeneration,
@@ -71,10 +65,10 @@ Online = ping_google_dns()
 
 if Online:
     st.toast("Using Gemini.")
-    model=GoogleGenerativeAI(model="models/gemini-1.5-flash", google_api_key=api_key)
+    model = ChatGoogleGenerativeAI(model="gemini-2.5-flash", google_api_key=api_key)
 elif not Online:
     st.toast("Using Mistral")
-    model = Ollama(model='mistral:instruct')
+    model = ChatOllama(model="mistral:instruct")
 
 chat_history = [] # Store the chat history
 
@@ -151,7 +145,7 @@ def get_task_decomposition(placeroute : str , query : str)-> str:
     """This is an RAG it takes an url or an pdf pathname with the query and Get the task decomposition for the given input."""
     bar.progress(30)
     # Set up the LLM which will power our application.
-    llm = GoogleGenerativeAI(model="models/gemini-1.5-flash", google_api_key=api_key)
+    llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", google_api_key=api_key)
 
     def differentiate_input(input_string):
         # Regular expression for URL detection
@@ -207,7 +201,17 @@ def get_task_decomposition(placeroute : str , query : str)-> str:
 
     # Retrieve and generate using the relevant snippets of the blog.
     retriever = vectorstore.as_retriever()
-    prompt = hub.pull("rlm/rag-prompt")
+    rag_prompt = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                "You are an assistant for question-answering tasks. "
+                "Use the following pieces of retrieved context to answer the question.\n\n"
+                "{context}",
+            ),
+            ("human", "{question}"),
+        ]
+    )
     bar.progress(60)
 
     def format_docs(docs):
@@ -215,7 +219,7 @@ def get_task_decomposition(placeroute : str , query : str)-> str:
 
     rag_chain = (
         {"context": retriever | format_docs, "question": RunnablePassthrough()}
-        | prompt
+        | rag_prompt
         | llm
         | StrOutputParser()
     )
@@ -603,7 +607,8 @@ def repl(input: str) -> str:
 def converse(input: str) -> str:
     """Provide a natural language response using the user input."""
     bar.progress(40)
-    return model.invoke(input)
+    result = model.invoke(input)
+    return result.content if hasattr(result, "content") else str(result)
 
 #tools = [repl, converse ,recognize_speech_from_microphone , ]
 tools = [
@@ -629,31 +634,34 @@ tools = [
 ]
 
 
-# Configure the system prompts
-rendered_tools = render_text_description(tools)
+tool_map = {t.name: t for t in tools}
 
-system_prompt = f"""You answer questions with simple answers and no funny stuff , You are an assistant that has access to the following set of tools. Here are the names and descriptions for each tool:
-
-{rendered_tools}
-
-Given the user input, return the name and input of the tool to use. Return your response as a JSON blob with 'name' and 'arguments' keys. The value associated with the 'arguments' key should be a dictionary of parameters."""
+system_prompt = (
+    "You answer questions with simple answers and no funny stuff. "
+    "Use the available tools when appropriate."
+)
 
 prompt = ChatPromptTemplate.from_messages(
     [
         ("system", system_prompt),
-     MessagesPlaceholder(variable_name="chat_history"),
-    ("human", "{input}"),
+        MessagesPlaceholder(variable_name="chat_history"),
+        ("human", "{input}"),
     ]
 )
 
-# Define a function which returns the chosen tools as a runnable, based on user input.
-def tool_chain(model_output):
-    tool_map = {tool.name: tool for tool in tools}
-    chosen_tool = tool_map[model_output["name"]]
-    return itemgetter("arguments") | chosen_tool
 
-# The main chain: an LLM with tools.
-chain = prompt | model | JsonOutputParser() | tool_chain
+def run_tool_or_reply(ai_msg) -> str:
+    """Execute the first requested tool call, or return the model's direct text."""
+    if getattr(ai_msg, "tool_calls", None):
+        call = ai_msg.tool_calls[0]
+        chosen_tool = tool_map.get(call["name"])
+        if chosen_tool is not None:
+            return str(chosen_tool.invoke(call["args"]))
+    return ai_msg.content if hasattr(ai_msg, "content") else str(ai_msg)
+
+
+# The main chain: a chat model with natively bound tools.
+chain = prompt | model.bind_tools(tools) | run_tool_or_reply
 
 
 

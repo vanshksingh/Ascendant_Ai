@@ -4,3 +4,8 @@ pyttsx3
 requests
 beautifulsoup4
 wikipedia
+langchain-core
+langchain-community
+langchain-ollama
+langchain-google-genai
+
